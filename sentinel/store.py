@@ -1,5 +1,6 @@
 import json
 import sqlite3
+import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,20 +15,32 @@ def utcnow():
 class Store:
     def __init__(self, path):
         self.path = str(path)
+        self._local = threading.local()
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         self.init()
 
     @contextmanager
     def connection(self):
-        db = sqlite3.connect(self.path, timeout=20)
-        db.row_factory = sqlite3.Row
-        db.execute("PRAGMA journal_mode=WAL")
-        db.execute("PRAGMA foreign_keys=ON")
+        # Reuse one connection per thread: opening and closing a WAL database on
+        # every call (~14 times per container per poll) dominated collector time.
+        db = getattr(self._local, "db", None)
+        if db is None:
+            db = sqlite3.connect(self.path, timeout=20)
+            db.row_factory = sqlite3.Row
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("PRAGMA foreign_keys=ON")
+            self._local.db = db
         try:
             yield db
             db.commit()
-        finally:
-            db.close()
+        except BaseException:
+            try:
+                db.rollback()
+            except sqlite3.Error:
+                # Never hand a broken connection to the next caller on this thread.
+                self._local.db = None
+                db.close()
+            raise
 
     def init(self):
         with self.connection() as db:
