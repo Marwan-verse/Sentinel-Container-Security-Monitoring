@@ -59,6 +59,10 @@ class Store:
                     first_seen TEXT NOT NULL, last_seen TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS idx_alerts_last ON alerts(last_seen DESC);
+                -- Per-workload lookups: dashboard risk column, workload details, config polling.
+                CREATE INDEX IF NOT EXISTS idx_alerts_container ON alerts(container_key, status);
+                CREATE INDEX IF NOT EXISTS idx_events_container ON events(container_key, occurred_at DESC, id DESC);
+                CREATE INDEX IF NOT EXISTS idx_events_time ON events(occurred_at DESC, id DESC);
             """)
             db.executescript(SCHEMA)
             columns = {row[1] for row in db.execute("PRAGMA table_info(events)")}
