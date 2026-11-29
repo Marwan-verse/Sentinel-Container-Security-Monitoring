@@ -32,7 +32,7 @@ function App() {
   const [showResolved, setShowResolved] = useState(false)
   const [showAllAlerts, setShowAllAlerts] = useState(false)
   const [selectedKey, setSelectedKey] = useState(null)
-  const [detail, setDetail] = useState(null)
+  const [workload, setWorkload] = useState(null)
   const [explanations, setExplanations] = useState({})
   const [explaining, setExplaining] = useState(null)
   const [updatedAt, setUpdatedAt] = useState(null)
@@ -64,14 +64,19 @@ function App() {
 
   useEffect(() => {
     if (!selectedKey) {
-      setDetail(null)
+      setWorkload(null)
       return
     }
     let active = true
-    setDetail(previous => previous?.key === selectedKey ? previous : null)
     api(`/containers/${encodeURIComponent(selectedKey)}`)
-      .then(value => { if (active) setDetail(value) })
-      .catch(reason => { if (active) setError(`Could not load workload: ${reason.message}`) })
+      .then(detail => { if (active) setWorkload({ key: selectedKey, detail }) })
+      .catch(reason => {
+        if (active) setWorkload(previous => ({
+          key: selectedKey,
+          detail: previous?.key === selectedKey ? previous.detail : null,
+          error: reason.message,
+        }))
+      })
     return () => { active = false }
   }, [selectedKey, updatedAt])
 
@@ -132,6 +137,7 @@ function App() {
   const connected = Object.entries(health?.collectors || {})
     .filter(([, status]) => status === 'connected')
     .map(([source]) => source === 'docker' ? 'Docker' : 'Kubernetes')
+  const { detail, error: workloadError } = workload?.key === selectedKey ? workload : {}
 
   return <div className="app">
     <header className="site-header">
@@ -223,6 +229,7 @@ function App() {
     {selectedKey && <div className="modal-backdrop" onClick={() => setSelectedKey(null)}>
       <div className="modal" role="dialog" aria-modal="true" aria-label="Workload details" onClick={event => event.stopPropagation()}>
         <button className="close-button" aria-label="Close details" onClick={() => setSelectedKey(null)}>×</button>
+        {workloadError && <p className="error" role="alert">Could not load workload: {workloadError}</p>}
         {detail ? <>
           <h2>{detail.name}</h2>
           <p className="meta">{detail.source === 'docker' ? 'Docker' : `Kubernetes · ${detail.namespace}`} · {detail.state}</p>
@@ -235,7 +242,7 @@ function App() {
           <h3>Recent events</h3>
           {detail.events.length ? detail.events.slice(0, 6).map(event => <p className="detail-event" key={event.id}>{event.message}</p>) : <p className="muted">No recent events.</p>}
           <WorkloadSecurity key={detail.key} detail={detail} api={api} refresh={refresh} scannerAvailable={health?.scanner_available} />
-        </> : <p>Loading workload…</p>}
+        </> : !workloadError && <p>Loading workload…</p>}
       </div>
     </div>}
   </div>

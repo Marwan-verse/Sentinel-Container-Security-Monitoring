@@ -7,3 +7,7 @@ frontend/node_modules/
 frontend/dist/
 .env
 .playwright-cli/
+.~lock.*#
+/Sentinel_Final_Report_Marwan_Fayad.docx
+/Sentinel CA3 Final Report.docx
+/docx_qa/final_report/

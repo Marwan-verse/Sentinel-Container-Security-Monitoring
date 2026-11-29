@@ -256,8 +256,6 @@ class CollectorManager:
                     if not involved or involved.kind != "Pod" or not involved.uid:
                         continue
                     key = f"k8s:{involved.uid}"
-                    item = items.get((involved.namespace, involved.name)) or self.store.container(key) or {
-                        "key": key, "source": "kubernetes", "name": involved.name}
                     kind = event.reason or event.type or "Event"
                     message = f"{involved.name}: {kind}: {event.message or ''}"
                     event_key = f"k8s:{event.metadata.uid}:{event.count or 1}"
@@ -265,6 +263,9 @@ class CollectorManager:
                     occurred_at = occurred.isoformat() if occurred else None
                     severity = "warning" if event.type == "Warning" else "info"
                     if self.store.add_event(event_key, "kubernetes", key, kind, message, severity, occurred_at):
+                        # A replacement pod can have the same name but a different UID.
+                        item = self.store.container(key) or {
+                            "key": key, "source": "kubernetes", "name": involved.name}
                         inspect_event(self.store, item, "warning" if severity == "warning" else kind, message, event_key)
                 try:
                     metrics = custom.list_cluster_custom_object("metrics.k8s.io", "v1beta1", "pods", _request_timeout=8)

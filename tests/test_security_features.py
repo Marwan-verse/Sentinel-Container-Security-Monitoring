@@ -142,6 +142,18 @@ def test_incident_idle_window_resolution_and_snapshot_evidence(store, item):
     assert store.incident(first["id"], limit=1)["next_before"] is not None
 
 
+def test_incident_pagination_ends_on_a_full_last_page(store):
+    for minute in (3, 1, 2, 0):
+        ingest(store, falco(time=f"2026-11-16T12:0{minute}:00Z"))
+
+    incident_id = store.incidents()[0]["id"]
+    first = store.incident(incident_id, limit=2)
+    last = store.incident(incident_id, limit=2, before=first["next_before"])
+    assert len(first["timeline"]) == len(last["timeline"]) == 2
+    assert min(entry["id"] for entry in first["timeline"]) > max(entry["id"] for entry in last["timeline"])
+    assert last["next_before"] is None
+
+
 def test_legacy_database_migration_preserves_data_and_backfills_once(tmp_path):
     path = tmp_path / "legacy.db"
     with sqlite3.connect(path) as db:

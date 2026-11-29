@@ -226,12 +226,13 @@ class Store:
         if not rows:
             return None
         item = rows[0]
-        item["timeline"] = self._rows("""SELECT * FROM incident_entries WHERE incident_id=?
-            AND (? IS NULL OR id<?) ORDER BY id DESC LIMIT ?""", (ident, before, before, limit))
-        for entry in item["timeline"]:
+        entries = self._rows("""SELECT * FROM incident_entries WHERE incident_id=?
+            AND (? IS NULL OR id<?) ORDER BY id DESC LIMIT ?""", (ident, before, before, limit + 1))
+        timeline = entries[:limit]
+        item["next_before"] = timeline[-1]["id"] if timeline and len(entries) > limit else None
+        for entry in timeline:
             entry["evidence"] = json.loads(entry["evidence"])
-        item["next_before"] = min((entry["id"] for entry in item["timeline"]), default=None) if len(item["timeline"]) == limit else None
-        item["timeline"].sort(key=lambda entry: (entry["occurred_at"], entry["id"]))
+        item["timeline"] = sorted(timeline, key=lambda entry: (entry["occurred_at"], entry["id"]))
         return item
 
     def set_incident_status(self, ident, status):

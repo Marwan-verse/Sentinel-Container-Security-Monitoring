@@ -3,7 +3,7 @@ from types import SimpleNamespace as NS
 from fastapi.testclient import TestClient
 
 from sentinel.api import create_app
-from sentinel.collectors import docker_cpu, docker_item, kubernetes_item, quantity
+from sentinel.collectors import CollectorManager, docker_cpu, docker_item, kubernetes_item, quantity
 from sentinel.demo import seed
 from sentinel.detect import inspect_configuration, inspect_event, inspect_sample
 from sentinel.explain import explain
@@ -85,6 +85,32 @@ def test_normalization_and_quantities():
     assert normalized["details"]["privileged"]
     assert normalized["details"]["root_user"]
     assert normalized["restarts"] == 1
+
+
+def test_kubernetes_warning_stays_with_original_pod_uid(tmp_path, monkeypatch):
+    store = Store(tmp_path / "test.db")
+    manager = CollectorManager(store, mode="kubernetes")
+    pod = NS(metadata=NS(uid="new-uid", name="worker", namespace="lab"),
+             spec=NS(containers=[], security_context=None, volumes=[], host_pid=False,
+                     host_network=False, node_name=None, service_account_name=None),
+             status=NS(phase="Running", container_statuses=[], pod_ip=None))
+    event = NS(involved_object=NS(kind="Pod", uid="old-uid", name="worker", namespace="lab"),
+               reason="BackOff", type="Warning", message="Restarting failed container",
+               metadata=NS(uid="event-uid", creation_timestamp=None), count=1,
+               last_timestamp=None, event_time=None)
+
+    def metrics(*args, **kwargs):
+        manager.stop.set()
+        return {"items": []}
+
+    core = NS(list_pod_for_all_namespaces=lambda **kwargs: NS(items=[pod]),
+              list_event_for_all_namespaces=lambda **kwargs: NS(items=[event]))
+    monkeypatch.setattr(manager, "_kubernetes_client", lambda: (core, NS(list_cluster_custom_object=metrics)))
+    manager._kubernetes_poll()
+
+    assert store.events()[0]["container_key"] == "k8s:old-uid"
+    assert [alert["rule_id"] for alert in store.alerts(key="k8s:old-uid")] == ["crash_loop"]
+    assert store.alerts(key="k8s:new-uid") == []
 
 
 def test_ai_explanation_uses_selected_evidence(monkeypatch):
